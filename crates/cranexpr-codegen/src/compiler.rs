@@ -30,7 +30,9 @@ use crate::pixel_access::{
 use crate::pointer::Pointer;
 use crate::translate_simd::translate_expr_simd;
 
-const FRAME_PROP_MEMFLAGS: MemFlagsData = MemFlagsData::trusted().with_readonly().with_can_move();
+const FRAME_PROP_MEMFLAGS: MemFlagsData = MemFlagsData::trusted()
+  .with_readonly(true)
+  .with_can_move(true);
 
 struct BuiltEntryFn {
   func_id: FuncId,
