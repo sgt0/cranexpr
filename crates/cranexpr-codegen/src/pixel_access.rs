@@ -29,7 +29,7 @@ pub(crate) fn load_pixel_vec_f32x4(
     }
     ComponentType::F32 => {
       let flags = if aligned {
-        SRC_MEMFLAGS.with_aligned()
+        SRC_MEMFLAGS.with_aligned(true)
       } else {
         SRC_MEMFLAGS
       };
@@ -71,7 +71,7 @@ pub(crate) fn store_pixel_vec_f32x4(
     }
     ComponentType::F32 => {
       // VapourSynth guarantees row strides are aligned to at least 32 bytes.
-      ptr.store(fx, value, MemFlagsData::trusted().with_aligned());
+      ptr.store(fx, value, MemFlagsData::trusted().with_aligned(true));
     }
     ComponentType::U8 | ComponentType::U16 => {
       let zero = splat_f32(fx, 0.0);

@@ -14,8 +14,9 @@ pub(crate) const VEC_TYPE: types::Type = types::F32X4;
 /// Number of pixels processed per SIMD iteration.
 pub(crate) const SIMD_LANES: i64 = 4;
 
-pub(crate) const SRC_MEMFLAGS: MemFlagsData =
-  MemFlagsData::trusted().with_readonly().with_can_move();
+pub(crate) const SRC_MEMFLAGS: MemFlagsData = MemFlagsData::trusted()
+  .with_readonly(true)
+  .with_can_move(true);
 
 pub(crate) struct FunctionCx<'m, 'clif> {
   #[allow(dead_code)]
