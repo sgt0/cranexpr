@@ -7,7 +7,7 @@ edition.workspace = true
 doctest = false
 
 [dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 
 [dev-dependencies]
 insta = { version = "=1.49.0", features = ["yaml"] }
