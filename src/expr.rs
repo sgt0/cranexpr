@@ -21,7 +21,7 @@ use vapoursynth4_rs::{
 use cranexpr_codegen::{CompiledExpr, compile_jit};
 
 use crate::{
-  component_type::{ComponentType, FromVideoFormat},
+  component_type::{ComponentType, FromVideoFormat, OutputFormat},
   errors::CranexprError,
 };
 use cranexpr_transforms::{PropVisitor, Visitor};
@@ -90,6 +90,12 @@ impl Filter for CranexprFilter {
       }
     }
 
+    for format in video_infos.iter().chain([&vi]) {
+      if format.sample_type() == SampleType::Integer && !(8..=16).contains(&format.depth()) {
+        return Err(CranexprError::UnsupportedBitDepth(format.depth()));
+      }
+    }
+
     let num_exprs = input.num_elements(key!(c"expr")).unwrap();
     if num_exprs > vi.format.num_planes {
       return Err(CranexprError::MoreExpressionsThanPlanes);
@@ -152,7 +158,7 @@ impl Filter for CranexprFilter {
         );
       }
 
-      let dst_type = ComponentType::from_video_format(&vi);
+      let dst_format = OutputFormat::from_video_format(&vi);
       let src_types = video_infos
         .iter()
         .map(ComponentType::from_video_format)
@@ -160,7 +166,7 @@ impl Filter for CranexprFilter {
 
       bytecode[i] = Some(compile_jit(
         &ast,
-        dst_type,
+        dst_format,
         &src_types,
         Some(boundary_mode),
         &required_props,

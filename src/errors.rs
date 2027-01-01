@@ -45,6 +45,9 @@ pub enum CranexprError {
   #[error("Unrecognized boundary mode.")]
   UnrecognizedBoundaryMode,
 
+  #[error("{0}-bit integer formats are not supported. Integer formats must be 8 to 16 bit.")]
+  UnsupportedBitDepth(i32),
+
   #[error("PropExpr value for '{0}' must be a string expression.")]
   PropExprValueNotString(String),
 

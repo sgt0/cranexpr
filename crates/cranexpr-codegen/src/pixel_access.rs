@@ -3,7 +3,7 @@ use cranelift::codegen::ir::{ConstantData, Endianness};
 use cranelift::prelude::*;
 use cranexpr_ast::BoundaryMode;
 
-use crate::component_type::ComponentType;
+use crate::component_type::{ComponentType, OutputFormat};
 use crate::context::{FunctionCx, SIMD_LANES, SRC_MEMFLAGS, VEC_TYPE};
 use crate::errors::CodegenError;
 use crate::math_simd::{
@@ -56,8 +56,9 @@ pub(crate) fn store_pixel_vec_f32x4(
   dest_ptr: Pointer,
   offset: Value,
   value: Value,
-  dst_type: ComponentType,
+  dst_format: OutputFormat,
 ) {
+  let dst_type = dst_format.component();
   let ptr = dest_ptr.offset_value(fx, offset);
   match dst_type {
     ComponentType::F16 => {
@@ -75,7 +76,7 @@ pub(crate) fn store_pixel_vec_f32x4(
     }
     ComponentType::U8 | ComponentType::U16 => {
       let zero = splat_f32(fx, 0.0);
-      let peak = splat_f32(fx, dst_type.peak_value());
+      let peak = splat_f32(fx, dst_format.peak_value());
       let clamped = fmax_simd(fx, value, zero);
       let clamped = fmin_simd(fx, clamped, peak);
 

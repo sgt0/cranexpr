@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use cranexpr_ast::BoundaryMode;
-use cranexpr_codegen::component_type::ComponentType;
+use cranexpr_codegen::component_type::{ComponentType, OutputFormat};
 use cranexpr_codegen::{compile_clif, compile_disasm};
 use cranexpr_transforms::{PropVisitor, Visitor};
 
@@ -17,7 +17,7 @@ struct Args {
   #[arg(long, default_value = "f32")]
   src_type: Vec<String>,
 
-  /// Destination component type.
+  /// Destination type.
   #[arg(long, default_value = "f32")]
   dst_type: String,
 
@@ -36,6 +36,16 @@ fn parse_component_type(s: &str) -> Option<ComponentType> {
   }
 }
 
+fn parse_output_format(s: &str) -> Option<OutputFormat> {
+  if let Some(component) = parse_component_type(s) {
+    return Some(component.into());
+  }
+  let bits = s.strip_prefix('u')?.parse().ok()?;
+  (8..=16)
+    .contains(&bits)
+    .then(|| OutputFormat::integer(bits))
+}
+
 fn main() -> ExitCode {
   let args = Args::parse();
 
@@ -47,8 +57,8 @@ fn main() -> ExitCode {
     };
     src_types.push(t);
   }
-  let Some(dst_type) = parse_component_type(&args.dst_type) else {
-    eprintln!("unknown dst component type: {}", args.dst_type);
+  let Some(dst_format) = parse_output_format(&args.dst_type) else {
+    eprintln!("unknown dst type: {}", args.dst_type);
     return ExitCode::FAILURE;
   };
 
@@ -74,7 +84,7 @@ fn main() -> ExitCode {
 
   match compile(
     &ast,
-    dst_type,
+    dst_format,
     &src_types,
     Some(BoundaryMode::Clamp),
     &required_props,

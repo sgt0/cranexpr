@@ -1,4 +1,4 @@
-pub(crate) use cranexpr_codegen::component_type::ComponentType;
+pub(crate) use cranexpr_codegen::component_type::{ComponentType, OutputFormat};
 
 use vapours::generic::HoldsVideoFormat;
 use vapoursynth4_rs::SampleType;
@@ -21,6 +21,16 @@ impl FromVideoFormat for ComponentType {
         4 => Self::F32,
         _ => unreachable!(),
       },
+    }
+  }
+}
+
+impl FromVideoFormat for OutputFormat {
+  /// Maps a video format to an [`OutputFormat`].
+  fn from_video_format<T: HoldsVideoFormat>(format: &T) -> Self {
+    match format.sample_type() {
+      SampleType::Integer => Self::integer(format.depth() as u8),
+      SampleType::Float => ComponentType::from_video_format(format).into(),
     }
   }
 }
