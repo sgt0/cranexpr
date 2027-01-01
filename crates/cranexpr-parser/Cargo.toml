@@ -9,7 +9,7 @@ doctest = false
 [dependencies]
 cranexpr-ast = { workspace = true }
 cranexpr-lexer = { workspace = true }
-thiserror = "=2.0.30"
+thiserror = "=2.0.31"
 
 [dev-dependencies]
 insta = { version = "=1.49.0", features = ["yaml"] }
