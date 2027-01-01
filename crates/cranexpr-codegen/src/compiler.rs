@@ -18,7 +18,7 @@ use crate::CompiledExpr;
 use crate::MainFunction;
 use crate::SelectFunction;
 use crate::comment_writer::CommentWriter;
-use crate::component_type::ComponentType;
+use crate::component_type::{ComponentType, OutputFormat};
 use crate::context::{FunctionCx, SIMD_LANES};
 use crate::errors::{CodegenError, CodegenResult};
 use crate::int_path::{INT_LANES, IntPlan};
@@ -87,17 +87,18 @@ fn create_jit_module() -> JITModule {
 /// Panics if JIT finalization fails.
 pub fn compile_jit(
   ast: &[Expr],
-  dst_type: ComponentType,
+  dst_format: impl Into<OutputFormat>,
   src_types: &[ComponentType],
   boundary_mode: Option<BoundaryMode>,
   required_frame_props: &[(usize, String)],
 ) -> Result<CompiledExpr, CodegenError> {
+  let dst_format = dst_format.into();
   let ast: Vec<Expr> = ast.iter().map(simplify).collect();
   let mut jit_module = create_jit_module();
   let mut main_func = build_entry_fn(
     &mut jit_module,
     &ast,
-    dst_type,
+    dst_format,
     src_types,
     boundary_mode,
     required_frame_props,
@@ -116,8 +117,13 @@ pub fn compile_jit(
   let finalized_main = jit_module.get_finalized_function(main_func.func_id);
   let main = MainFunction::from_ptr(finalized_main);
 
-  if let Some(lut) = LutFunction::try_build(&ast, &main, dst_type, src_types, required_frame_props)
-  {
+  if let Some(lut) = LutFunction::try_build(
+    &ast,
+    &main,
+    dst_format.component(),
+    src_types,
+    required_frame_props,
+  ) {
     return Ok(CompiledExpr::Lut(lut));
   }
   Ok(CompiledExpr::Simd(main))
@@ -131,17 +137,18 @@ pub fn compile_jit(
 /// Returns a [`CodegenError`] if the expression cannot be compiled.
 pub fn compile_clif(
   ast: &[Expr],
-  dst_type: ComponentType,
+  dst_format: impl Into<OutputFormat>,
   src_types: &[ComponentType],
   boundary_mode: Option<BoundaryMode>,
   required_frame_props: &[(usize, String)],
 ) -> Result<String, CodegenError> {
+  let dst_format = dst_format.into();
   let ast: Vec<Expr> = ast.iter().map(simplify).collect();
   let mut jit_module = create_jit_module();
   let mut built = build_entry_fn(
     &mut jit_module,
     &ast,
-    dst_type,
+    dst_format,
     src_types,
     boundary_mode,
     required_frame_props,
@@ -161,17 +168,18 @@ pub fn compile_clif(
 /// Returns a [`CodegenError`] if the expression cannot be compiled.
 pub fn compile_disasm(
   ast: &[Expr],
-  dst_type: ComponentType,
+  dst_format: impl Into<OutputFormat>,
   src_types: &[ComponentType],
   boundary_mode: Option<BoundaryMode>,
   required_frame_props: &[(usize, String)],
 ) -> Result<String, CodegenError> {
+  let dst_format = dst_format.into();
   let ast: Vec<Expr> = ast.iter().map(simplify).collect();
   let mut jit_module = create_jit_module();
   let mut built = build_entry_fn(
     &mut jit_module,
     &ast,
-    dst_type,
+    dst_format,
     src_types,
     boundary_mode,
     required_frame_props,
@@ -237,11 +245,12 @@ pub fn compile_jit_select(
 fn build_entry_fn(
   m: &mut dyn Module,
   ast: &[Expr],
-  dst_type: ComponentType,
+  dst_format: OutputFormat,
   src_types: &[ComponentType],
   boundary_mode: Option<BoundaryMode>,
   required_frame_props: &[(usize, String)],
 ) -> CodegenResult<BuiltEntryFn> {
+  let dst_type = dst_format.component();
   let pointer_type = m.target_config().pointer_type();
 
   let main_sig = Signature {
@@ -390,7 +399,7 @@ fn build_entry_fn(
           Pointer::new(dst_row),
           dest_col_offset,
           expr_val,
-          dst_type,
+          dst_format,
         );
 
         fx.variables
@@ -2567,5 +2576,72 @@ mod tests {
     let compiled = compile_jit_select(&ast, 0, &[]).expect("should compile select");
     let result = unsafe { compiled.invoke(0, 1920, 1080, &[]) };
     assert_relative_eq!(result, 1080.0);
+  }
+
+  /// Runs `expr` over one row of `src`, writing samples of `dst_format` stored as `D`.
+  fn run_expr_to_format<S, D>(expr: &str, src: &[S], dst_format: OutputFormat) -> Vec<D>
+  where
+    S: Into<ComponentType> + Default + Copy,
+    D: Default + Copy,
+  {
+    let width = src.len();
+    let (mut src_buf, src_stride) = alloc_aligned_plane(std::mem::size_of_val(src), 1);
+    fill_plane(src_buf.as_mut_slice(), src_stride, src, width, 1);
+    let (mut dst_buf, dst_stride) = alloc_aligned_plane(width * size_of::<D>(), 1);
+
+    let ast = cranexpr_parser::parse_expr(expr).unwrap();
+    let compiled = compile_jit(&ast, dst_format, &[S::default().into()], None, &[])
+      .expect("should compile expr");
+    unsafe {
+      compiled.invoke(
+        dst_buf.as_mut_slice(),
+        dst_stride as i64,
+        &[src_buf.as_ptr()],
+        &[src_stride as i64],
+        width as i32,
+        1,
+        0,
+        &[],
+      );
+    }
+    unpack_plane::<D>(dst_buf.as_slice(), dst_stride, width, 1)
+  }
+
+  // `X 0 * +` prevents the expression from being compiled to a LUT.
+  #[rstest]
+  fn test_integer_output_clamps_to_bit_depth(
+    #[values(9, 10, 12, 14, 15, 16)] bits: u8,
+    #[values("", " X 0 * +")] suffix: &str,
+  ) {
+    let peak = ((1u32 << bits) - 1) as u16;
+    let half = peak / 2;
+    // Not a multiple of the lane count, so that the tail is covered too.
+    let src = [0, 1, half, half + 1, peak - 1, peak, peak];
+    let format = OutputFormat::integer(bits);
+
+    let doubled: Vec<u16> = run_expr_to_format(&format!("x 2 *{suffix}"), &src, format);
+    assert_eq!(doubled, [0, 2, peak - 1, peak, peak, peak, peak]);
+
+    let identity: Vec<u16> = run_expr_to_format(&format!("x{suffix}"), &src, format);
+    assert_eq!(identity, src);
+
+    let negative: Vec<u16> = run_expr_to_format(&format!("x -1 *{suffix}"), &src, format);
+    assert_eq!(negative, [0; 7]);
+  }
+
+  #[rstest]
+  fn test_u8_output_clamps_to_bit_depth(#[values("", " X 0 * +")] suffix: &str) {
+    let src = [0u8, 1, 127, 128, 254, 255, 255];
+    let out: Vec<u8> =
+      run_expr_to_format(&format!("x 2 *{suffix}"), &src, OutputFormat::integer(8));
+    assert_eq!(out, [0, 2, 254, 255, 255, 255, 255]);
+  }
+
+  #[rstest]
+  fn test_output_clamps_to_destination_bit_depth(#[values("", " X 0 * +")] suffix: &str) {
+    let src = [0u8, 1, 127, 128, 255];
+    let out: Vec<u16> =
+      run_expr_to_format(&format!("x 8 *{suffix}"), &src, OutputFormat::integer(10));
+    assert_eq!(out, [0, 8, 1016, 1023, 1023]);
   }
 }
